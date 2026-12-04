@@ -1,4 +1,5 @@
 from drafter import *
+from bakery import assert_equal
 from dataclasses import dataclass
 from datetime import date, datetime
 import requests
@@ -8,6 +9,7 @@ import matplotlib.pyplot as plt
 import matplotlib.dates as mdates
 
 set_website_title("Historical Weather Records")
+set_website_style("daub")
 set_site_information(
     author="Holten Bosco",
     description="View the historical weather records for cities around Newark DE",
@@ -60,8 +62,6 @@ MONTHS = [
     ("12", "December")
 ]
 
-
-
 @dataclass
 class WeatherRecord:
     date: str
@@ -82,6 +82,11 @@ class State:
     search_type: str
     message: str
 
+test_records = [
+    WeatherRecord("2020-01-01", 50.0, 30.0, 40.0, 0.5, "Newark"),
+    WeatherRecord("2020-01-02", 60.0, 35.0, 47.5, 0.0, "Newark"),
+    WeatherRecord("2020-01-03", 45.0, 25.0, 35.0, 1.2, "Newark")
+]
 
 
 def find_location(location_name):
@@ -92,6 +97,10 @@ def find_location(location_name):
             return location
 
     return None
+
+assert_equal(find_location("Newark DE - 39.68, -75.75"), LOCATIONS[0])
+assert_equal(find_location("Wilmington DE - 39.45, -75.72"), LOCATIONS[2])
+assert_equal(find_location("Invalid Location"), None)
 
 
 def fetch_weather(state, start_date, end_date,
@@ -240,6 +249,13 @@ def calculate_statistics(records):
         lowest_temperature
     )
 
+statistics = calculate_statistics(test_records)
+
+assert_equal(statistics[0], 40.833333333333336)
+assert_equal(statistics[1], 1.7)
+assert_equal(statistics[2], test_records[1])
+assert_equal(statistics[3], test_records[2])
+assert_equal(calculate_statistics([]), None)
 
 def create_csv(records):
     """
@@ -358,7 +374,9 @@ def locations(state: State) -> Page:
         ),
 
         Button("Confirm Location", "choose_location"),
-
+        
+        LineBreak(),
+        
         Text(
             "Currently selected: "
             + state.selected_location
@@ -374,7 +392,7 @@ def locations(state: State) -> Page:
         ),
 
         Button(
-            "Specific Date Search",
+            "Date Search",
             "search"
         ),
 
@@ -414,6 +432,19 @@ def choose_location(state: State,
 
     return locations(state)
 
+test_state = State(
+    LOCATIONS[0][0], "", "", 2020, test_records, "", ""
+)
+
+choose_location(test_state, LOCATIONS[2][0])
+assert_equal(test_state.selected_location, LOCATIONS[2][0])
+assert_equal(test_state.weather_records, [])
+assert_equal(test_state.message, "Location successfully selected.")
+
+choose_location(test_state, "Invalid Location")
+assert_equal(test_state.selected_location, LOCATIONS[2][0])
+assert_equal(test_state.message, "Invalid location selection.")
+
 
 
 @route
@@ -425,12 +456,16 @@ def search(state: State) -> Page:
 
         Text(
             "Enter a date to find its historical "
-            "temperature and precipitation."
+            "temperature and precipitation "
+            "(1980-2026)."
         ),
+        LineBreak(),
 
         Text("Selected location: " + state.selected_location),
+        
+        HorizontalRule(),
 
-        Text("Enter a date in YYYY-MM-DD format:"),
+        Text("Enter a date (YYYY-MM-DD):"),
 
         TextBox("date_text"),
 
@@ -496,15 +531,22 @@ def calendar_history(state: State) -> Page:
 
     for month in MONTHS:
         month_options.append(month[0])
+        
+    day_options = []
+    
+    for day in range(1, 32):
+        day_options.append(str(day))
 
     return Page(state, [
 
         Header("Calendar Day History"),
 
         Text(
-            "Find historical weather records for "
-            "the same month and day across multiple years."
+            "Find historical weather records for a calendar "
+            "day (e.g. Jan 1) across multiple years (from 1980-2026)."
         ),
+        
+        HorizontalRule(),
 
         Text("Choose a month:"),
 
@@ -513,14 +555,24 @@ def calendar_history(state: State) -> Page:
             month_options,
             default_value="01"
         ),
+        
+        LineBreak(),
 
         Text("Enter a day:"),
 
-        TextBox("day"),
+        SelectBox(
+            "day",
+            day_options,
+            default_value="1"
+            ),
+        
+        LineBreak(),
 
         Text("Starting year:"),
 
         TextBox("start_year"),
+        
+        LineBreak(),
 
         Text("Ending year:"),
 
@@ -562,10 +614,10 @@ def calendar_search(state: State,
             state.message = "Starting year must come before ending year."
 
             return calendar_history(state)
-
+        
         state.selected_month_day = (
             month.zfill(2) + "-" + day.zfill(2)
-        )
+            )
 
         state.selected_year = last_year
 
@@ -593,6 +645,35 @@ def calendar_search(state: State,
 
         return calendar_history(state)
 
+test_state = State(LOCATIONS[0][0], "", "", 2020, [], "", "")
+calendar_search(test_state, "13", "10", "2020", "2024")
+
+assert_equal(
+    test_state.message,
+    "Please enter a valid month, day, and year."
+)
+
+calendar_search(test_state, "02", "30", "2020", "2024")
+
+assert_equal(
+    test_state.message,
+    "Please enter a valid month, day, and year."
+)
+
+calendar_search(test_state, "10", "30", "1979", "2024")
+
+assert_equal(
+    test_state.message,
+    "Years must be between 1980 and 2026."
+)
+
+calendar_search(test_state, "10", "30", "2025", "2020")
+
+assert_equal(
+    test_state.message,
+    "Starting year must come before ending year."
+)
+
 
 
 @route
@@ -606,10 +687,14 @@ def year_history(state: State) -> Page:
             "View daily weather records and "
             "yearly temperature and precipitation statistics."
         ),
+        
+        LineBreak(),
 
         Text("Enter a year between 1980 and 2026:"),
 
         TextBox("year_text"),
+        
+        HorizontalRule(),
 
         Button("Search Year", "year_search"),
 
@@ -652,6 +737,30 @@ def year_search(state: State,
         state.message = "Please enter a valid numerical year."
 
         return year_history(state)
+
+
+test_state = State(LOCATIONS[0][0], "", "", 2020, [], "", "")
+year_search(test_state, "1979")
+
+assert_equal(
+    test_state.message,
+    "Please select a year from 1980 to 2026."
+)
+
+year_search(test_state, "2027")
+
+assert_equal(
+    test_state.message,
+    "Please select a year from 1980 to 2026."
+)
+
+year_search(test_state, "hello")
+
+assert_equal(
+    test_state.message,
+    "Please enter a valid numerical year."
+)
+
 
 
 def create_year_graphs(records):
@@ -755,23 +864,28 @@ def calendar_results(state: State):
     components = [
         Header("Calendar Day History"),
         Text("Location: " + state.selected_location),
-        Text("Calendar Day: " + state.selected_month_day)
+        HorizontalRule()
     ]
 
     for record in state.weather_records:
-        components.append(Header(record.date))
+        components.append(Strong(record.date))
+        components.append(LineBreak())
         components.append(
             Text("High: " + str(record.temperature_high) + " °F")
         )
+        components.append(LineBreak())
         components.append(
             Text("Low: " + str(record.temperature_low) + " °F")
         )
+        components.append(LineBreak())
         components.append(
             Text("Average: " + str(record.temperature_average) + " °F")
         )
+        components.append(LineBreak())
         components.append(
             Text("Precipitation: " + str(record.precipitation) + " inches")
         )
+        components.append(HorizontalRule())
 
     components.append(Button("Search Another Calendar Day", "calendar_history"))
     components.append(Button("Choose Another Search", "locations"))
@@ -833,10 +947,13 @@ def about(state: State) -> Page:
         Header("Weather Measurements", 2),
 
         Text("Maximum temperature: Fahrenheit"),
+        LineBreak(),
 
         Text("Minimum temperature: Fahrenheit"),
+        LineBreak(),
 
         Text("Mean temperature: Fahrenheit"),
+        LineBreak(),
 
         Text("Total precipitation: Inches"),
 
@@ -852,10 +969,12 @@ def about(state: State) -> Page:
             "Open-Meteo data may contain missing values "
             "or unavailable dates."
         ),
+        HorizontalRule(),
 
         Button("Return Home", "index")
 
     ])
+
 
 
 start_server(
